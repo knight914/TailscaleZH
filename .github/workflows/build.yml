@@ -2,75 +2,121 @@ name: build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ '**' ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  # 正式产物：纯资源 deb（rootless / roothide 各一份，架构字段与包名显式区分）
+  package:
     runs-on: macos-14
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: roothide
-            repo: https://github.com/roothide/theos
-            scheme: ""
-          - name: rootless
-            repo: https://github.com/theos/theos
-            scheme: rootless
+        env: [ rootless, roothide ]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install host deps
+      - name: 版本一致性检查
         run: |
-          brew update >/dev/null 2>&1 || true
-          brew install ldid xz make 2>/dev/null || true
+          V=$(grep '^Version:' control | awk '{print $2}')
+          echo "control 版本: $V"
+          test -n "$V"
 
-      - name: Setup Theos (${{ matrix.name }})
+      - name: 构建 ${{ matrix.env }} deb
+        run: |
+          python3 tools/mkdeb.py "$(grep '^Version:' control | awk '{print $2}')" ${{ matrix.env }}
+          ls -l packages/
+
+      - name: 校验包内容
+        run: |
+          python3 - <<'EOF'
+          import tarfile, io, os
+          for f in sorted(os.listdir('packages')):
+              d = open('packages/' + f, 'rb').read(); i = 8
+              assert d[:8] == b'!<arch>\n'
+              names = []
+              while i < len(d):
+                  h = d[i:i+60]; n = h[:16].decode().strip(); s = int(h[48:58].decode().strip())
+                  body = d[i+60:i+60+s]
+                  if n.endswith('.tar.gz'):
+                      t = tarfile.open(fileobj=io.BytesIO(body)); names += t.getnames()
+                  i += 60 + s + (s % 2)
+              print(f, len(d), 'bytes'); print('  ', [n for n in names if 'TailscaleZH' in n or 'tszh' in n])
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tailscalezh-${{ matrix.env }}
+          path: packages/*.deb
+          if-no-files-found: error
+
+  # 备用路线：theos 动态注入版（dylib）。与正式产物独立，失败不阻塞发布
+  tweak:
+    runs-on: macos-14
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - env: rootless
+            repo: https://github.com/theos/theos
+            scheme: rootless
+          - env: roothide
+            repo: https://github.com/roothide/theos
+            scheme: ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: brew install ldid xz make 2>/dev/null || true
+
+      - name: 准备 Theos（${{ matrix.repo }}）
         run: |
           set -e
-          export THEOS=$HOME/theos
-          rm -rf "$THEOS"
+          export THEOS=$HOME/theos-${{ matrix.env }}
           git clone --depth 1 --recursive ${{ matrix.repo }} "$THEOS"
-          echo "== scheme 模块 =="
-          ls "$THEOS/vendor/modules" 2>/dev/null || ls "$THEOS/modules" 2>/dev/null || true
           mkdir -p "$THEOS/sdks"
           git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
           if [ -d "$RUNNER_TEMP/sdks/sdks" ]; then cp -R "$RUNNER_TEMP"/sdks/sdks/*.sdk "$THEOS/sdks/"; else cp -R "$RUNNER_TEMP"/sdks/*.sdk "$THEOS/sdks/"; fi
-          ls "$THEOS/sdks"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          ls "$THEOS/sdks"
 
-      - name: Generate translation table
+      - name: 生成词表头文件并编译
         run: |
-          python3 tools/build_strings.py ts_loc.strings zh.json TableData.h
-          wc -c TableData.h
-
-      - name: Build (${{ matrix.name }})
-        run: |
-          SCHEME="${{ matrix.scheme }}"
-          if [ -n "$SCHEME" ]; then
-            make clean >/dev/null 2>&1 || true
-            make package FINALPACKAGE=1 DEBUG=0 THEOS_PACKAGE_SCHEME=$SCHEME || \
-            make package FINALPACKAGE=1 DEBUG=0
+          python3 - <<'EOF'
+          import json, plistlib, os
+          orig = plistlib.load(open('resources/ts_loc.strings','rb'))
+          zh = json.load(open('resources/zh.json'))
+          table = {k: zh.get(v, v) for k, v in orig.items()}
+          blob = plistlib.dumps(table, fmt=plistlib.FMT_BINARY, sort_keys=True)
+          import base64
+          b64 = base64.b64encode(blob).decode()
+          with open('TableData.h','w') as f:
+              f.write('static const char kTSZHTableB64[] =\n')
+              for i in range(0, len(b64), 240):
+                  f.write('    "%s"\n' % b64[i:i+240])
+              f.write(';\n')
+          print('table', len(table), 'bytes', len(blob))
+          EOF
+          if [ -n "${{ matrix.scheme }}" ]; then
+            make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }} || make clean package FINALPACKAGE=1
           else
-            make clean >/dev/null 2>&1 || true
-            make package FINALPACKAGE=1 DEBUG=0 || \
-            make package FINALPACKAGE=1 DEBUG=0 THEOS_PACKAGE_SCHEME=roothide
+            make clean package FINALPACKAGE=1
           fi
-          echo "== 产物 =="
-          find . -maxdepth 3 -name '*.deb' -print
+          find . -maxdepth 2 -name '*.deb' -print
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: tailscalezh-${{ matrix.name }}
+          name: tailscalezh-tweak-${{ matrix.env }}
           path: |
             packages/*.deb
             .theos/obj/**/*.dylib
           if-no-files-found: warn
-
-      - name: Show package contents
-        run: |
-          DEB=$(find packages -name '*.deb' | head -1)
-          echo "deb=$DEB"
-          if [ -n "$DEB" ]; then dpkg-deb -c "$DEB" || true; fi

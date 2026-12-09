@@ -1,0 +1,16 @@
+#!/bin/sh
+# TailscaleZH —— 卸载/升级前还原原始资源
+set -e
+
+for p in /var/containers/Bundle/Application/*/Tailscale.app; do
+    [ -d "$p" ] || continue
+    for f in "$p/Base.lproj/Localizable.strings" "$p/Localizable.stringsdict" "$p/Settings.bundle/Root.plist"; do
+        if [ -f "$f.orig-tszh" ]; then
+            cp -p "$f.orig-tszh" "$f"
+            rm -f "$f.orig-tszh"
+            echo "[TailscaleZH] 已还原 $(basename "$f")"
+        fi
+    done
+done
+killall -9 Tailscale 2>/dev/null || true
+exit 0

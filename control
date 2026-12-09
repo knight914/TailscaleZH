@@ -1,6 +1,6 @@
 Package: com.knight914.tailscalezh
 Name: Tailscale 汉化
-Version: 1.0.0
+Version: 0.0.1
 Architecture: iphoneos-arm64
 Description: Tailscale iOS 简体中文界面汉化（运行时替换界面文案，不改动 App 包体、不破坏签名）
 Maintainer: knight914

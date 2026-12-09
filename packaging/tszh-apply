@@ -1,0 +1,8 @@
+#!/bin/sh
+# TailscaleZH —— App 升级后一键重新汉化
+for d in "/var/jb/Library/Application Support/TailscaleZH" \
+         "/Library/Application Support/TailscaleZH"; do
+    [ -f "$d/apply.sh" ] && exec sh "$d/apply.sh"
+done
+echo "[TailscaleZH] 未找到 apply.sh，请重新安装 deb"
+exit 1

@@ -1,4 +1,5 @@
 packages/
 .theos/
 TableData.h
+.minis-automation-captures/
 *.deb
