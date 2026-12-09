@@ -1,0 +1,10 @@
+{
+    Filter = {
+        Bundles = (
+            "io.tailscale.ipn.ios",
+            "io.tailscale.ipn.ios.IPNExtension",
+            "io.tailscale.ipn.ios.IPN-Widgets",
+            "io.tailscale.ipn.ios.ShareExtension"
+        );
+    };
+}

@@ -1,0 +1,4 @@
+packages/
+.theos/
+TableData.h
+*.deb

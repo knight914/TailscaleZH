@@ -1,0 +1,76 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: roothide
+            repo: https://github.com/roothide/theos
+            scheme: ""
+          - name: rootless
+            repo: https://github.com/theos/theos
+            scheme: rootless
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host deps
+        run: |
+          brew update >/dev/null 2>&1 || true
+          brew install ldid xz make 2>/dev/null || true
+
+      - name: Setup Theos (${{ matrix.name }})
+        run: |
+          set -e
+          export THEOS=$HOME/theos
+          rm -rf "$THEOS"
+          git clone --depth 1 --recursive ${{ matrix.repo }} "$THEOS"
+          echo "== scheme 模块 =="
+          ls "$THEOS/vendor/modules" 2>/dev/null || ls "$THEOS/modules" 2>/dev/null || true
+          mkdir -p "$THEOS/sdks"
+          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          if [ -d "$RUNNER_TEMP/sdks/sdks" ]; then cp -R "$RUNNER_TEMP"/sdks/sdks/*.sdk "$THEOS/sdks/"; else cp -R "$RUNNER_TEMP"/sdks/*.sdk "$THEOS/sdks/"; fi
+          ls "$THEOS/sdks"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+
+      - name: Generate translation table
+        run: |
+          python3 tools/build_strings.py ts_loc.strings zh.json TableData.h
+          wc -c TableData.h
+
+      - name: Build (${{ matrix.name }})
+        run: |
+          SCHEME="${{ matrix.scheme }}"
+          if [ -n "$SCHEME" ]; then
+            make clean >/dev/null 2>&1 || true
+            make package FINALPACKAGE=1 DEBUG=0 THEOS_PACKAGE_SCHEME=$SCHEME || \
+            make package FINALPACKAGE=1 DEBUG=0
+          else
+            make clean >/dev/null 2>&1 || true
+            make package FINALPACKAGE=1 DEBUG=0 || \
+            make package FINALPACKAGE=1 DEBUG=0 THEOS_PACKAGE_SCHEME=roothide
+          fi
+          echo "== 产物 =="
+          find . -maxdepth 3 -name '*.deb' -print
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailscalezh-${{ matrix.name }}
+          path: |
+            packages/*.deb
+            .theos/obj/**/*.dylib
+          if-no-files-found: warn
+
+      - name: Show package contents
+        run: |
+          DEB=$(find packages -name '*.deb' | head -1)
+          echo "deb=$DEB"
+          if [ -n "$DEB" ]; then dpkg-deb -c "$DEB" || true; fi
