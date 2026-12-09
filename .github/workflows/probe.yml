@@ -1,5 +1,7 @@
 name: probe
 on:
+  push:
+    branches: [ feat/0.0.1-structure ]
   workflow_dispatch:
 permissions:
   contents: read
