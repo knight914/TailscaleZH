@@ -98,3 +98,29 @@ roothide 下为 `/var/jb/Library/Application Support/TailscaleZH/apply.sh`。）
   rootless 环境未做真机验收，标注为「仅编译验证」。
 - iOS「设置 → VPN」中的配置名、系统通知文案由系统持有，未处理。
 - 出口节点、Tailnet Lock 等页面文案随词表生效，但 Go 内核返回的动态状态串不做处理。
+
+## 注入版（0.0.4，推荐）
+
+不修改 App 包，纯运行时注入；Sileo 安装即生效，卸载即恢复英文。
+
+```bash
+sudo /var/jb/usr/bin/dpkg -i packages/com.knight914.tailscalezh-inject_0.0.4_iphoneos-arm64e.deb
+# 卸载
+sudo /var/jb/usr/bin/dpkg -r com.knight914.tailscalezh.inject
+```
+
+**机制**：hook `-[NSBundle localizedStringForKey:value:table:]`（及 4 参数重载）。
+Tailscale 的 SwiftUI 界面在启动时用 `NSLocalizedString` 查表，返回英文原文后由本插件
+用内嵌的 961 条对照表替换成中文；未收录词条原样返回。
+
+**实测**（iOS 16.4.1 / roothide / Tailscale 1.102.4 / ElleKit 注入）：
+
+- App 包内 `Localizable.strings` 保持原版英文（86141 字节），未做任何替换
+- 注入后界面为中文：`已连接 / 未连接 / 出口节点 / 搜索… / 连接`
+
+**注意**：需要在该 App 的「启用插件注入」开关打开（Choicy / RootHide 注入管理器），
+否则 dylib 不会被加载。可用 Frida 验证：进程模块表里应出现 `TailscaleZH.dylib`。
+
+**已知限制**：`NSData/NSDictionary` 文件读取 hook 与 `open/read/mmap` interpose 在
+`dlopen` 注入路径下不生效（dyld 不应用 interpose、`RTLD_NEXT` 为 NULL），保留仅为
+TrollFools（`LC_LOAD_DYLIB`）路径备用；实际起作用的是 NSBundle 层。

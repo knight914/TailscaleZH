@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+DL=""
+for d in "/var/jb/Library/MobileSubstrate/DynamicLibraries" "/Library/MobileSubstrate/DynamicLibraries"; do
+    [ -d "$d" ] && DL="$d" && break
+done
+[ -n "$DL" ] || exit 0
+LDID=""
+for l in /var/jb/usr/bin/ldid /usr/bin/ldid; do [ -x "$l" ] && LDID="$l" && break; done
+[ -n "$LDID" ] && "$LDID" -S "$DL/TailscaleZH.dylib" 2>/dev/null || true
+chmod 644 "$DL/TailscaleZH.dylib" "$DL/TailscaleZH.plist" 2>/dev/null || true
+killall -9 Tailscale 2>/dev/null || true
+echo "[TailscaleZH] 注入库已就位：$DL"
+exit 0
