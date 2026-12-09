@@ -124,3 +124,19 @@ Tailscale 的 SwiftUI 界面在启动时用 `NSLocalizedString` 查表，返回�
 **已知限制**：`NSData/NSDictionary` 文件读取 hook 与 `open/read/mmap` interpose 在
 `dlopen` 注入路径下不生效（dyld 不应用 interpose、`RTLD_NEXT` 为 NULL），保留仅为
 TrollFools（`LC_LOAD_DYLIB`）路径备用；实际起作用的是 NSBundle 层。
+
+## 0.0.19（当前稳定版，纯注入）
+
+三层钩子，均可在 ElleKit（`dlopen`）注入下生效：
+
+| 层 | API | 启动期命中 |
+|---|---|---|
+| Objective-C | `-[NSBundle localizedStringForKey:value:table:]`（含子类） | ~238 次 |
+| CoreFoundation | `CFBundleCopyLocalizedString`（经 `MSHookFunction`） | ~238 次 |
+| 属性列表 | `CFPropertyListCreateWithData`（先 `CFGetTypeID` 判字典） | 1 次 |
+
+词表：1028→1108 条 key（Tailscale 1.106.4），961→1051 条英文对照，仅品牌/协议名保留英文。
+
+**已知限制**：主界面「Exit Node」这一行标题在 1.106.4 中不走上述任何 API（用 `open/read/mmap`
+强行喂表会让它回落到裸 key `exitNode`，更糟），因此保持英文。要覆盖它只能用资源替换
+（`com.knight914.tailscalezh` 0.0.1 系列）。
