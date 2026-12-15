@@ -15,7 +15,7 @@ permissions:
 jobs:
   # 正式产物：纯资源 deb（rootless / roothide 各一份，架构字段与包名显式区分）
   package:
-    runs-on: macos-14
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +59,7 @@ jobs:
 
   # 备用路线：theos 动态注入版（dylib）。与正式产物独立，失败不阻塞发布
   tweak:
-    runs-on: macos-14
+    runs-on: macos-15
     continue-on-error: true
     strategy:
       fail-fast: false
