@@ -57,7 +57,8 @@ static BOOL TSZHIsTargetURL(NSURL *url) {
 }
 
 // 内容型检查：即便文件名不同（例如 App 自带副本），只要是 key->文案 的同一张表也替换
-static BOOL TSZHLooksLikeOurTable(NSDictionary *d) {
+// 当前未接入调用链，保留备用（-Werror 下需标记 unused，否则 CI 编译失败）
+static BOOL __attribute__((unused)) TSZHLooksLikeOurTable(NSDictionary *d) {
     if (![d isKindOfClass:[NSDictionary class]] || d.count < 200) return NO;
     static NSString *probes[] = { @"connected", @"actionCancel", @"advancedDNSSettings" };
     for (int i = 0; i < 3; i++) {
